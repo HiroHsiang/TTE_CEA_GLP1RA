@@ -16,6 +16,8 @@ diabetes.
 | Clean period | None | Outcome episodes must start >7 days after the end of the index episode (delayed entry) |
 | Event date | Settlement date | Admission date of the outcome episode |
 | Clinical estimand reported first | Hazard ratio | 12- and 24-month IPTW-weighted cumulative incidence and risk difference (hazard ratio secondary) |
+| Utility uncertainty | Not included | Drawn in every bootstrap replicate from a decrement model (stable ~ Beta; decrements to the chronic and acute states ~ Gamma), so that acute ≤ chronic ≤ stable |
+| Value of information | — | Expected value of perfect information (EVPI) from the bootstrap replicates |
 | Cost window | Claims after discharge | Claims after time zero; costs classified by merged episode with the outcome rules |
 
 ## Pipeline
@@ -29,11 +31,12 @@ Run from the project root (the folder containing `analysis/`).
 | 2 | `py/02_export_sensitivity_inputs.py` | Post-discharge dispensing dates (per-protocol analysis), Medical Intensity Index components |
 | 3 | `py/03_export_claims_extension.py` | Claims 731–760 days after discharge for the 24-month horizon (reproduces the staging-table cost logic) |
 | 4 | `R/11_clinical_primary.R` | Cohort flow, balance, cumulative incidence and risk differences (bootstrap), hazard ratios |
-| 5 | `R/12_cea_primary.R` | 12- and 24-month joint cost and QALY estimation with 1,000 bootstrap replicates |
+| 5 | `R/12_cea_primary.R` | 12- and 24-month joint cost and QALY estimation with 1,000 bootstrap replicates; utilities drawn from the decrement model in each replicate (`HER_UTIL_PSA=fixed` reproduces the fixed-utility sensitivity analysis) |
 | 6 | `R/13_sensitivity.R` | Sensitivity analyses (point estimates) |
 | 7 | `py/04_export_molecules.py`, `R/14_tables.R` | Molecules dispensed at time zero; formatted tables |
-| 8 | `R/15_psa_utilities.R` | Bootstrap with utilities drawn from beta distributions (Zhou et al. 2023 pooled estimates and 95% CIs) |
+| 8 | `R/15_psa_utilities.R` | Deprecated (independent beta draws reversed the order of the utilities in about a quarter of replicates); superseded by step 5 |
 | 9 | `R/16_persistence.R` | Descriptive treatment patterns after time zero (refill-interval coverage, discontinuation, switching and add-on) |
+| 9a | `R/17_evpi.R` | Per-patient and population expected value of perfect information from the primary bootstrap replicates |
 | 10 | `py/fig1_design.py`, `py/fig2_flow.py`, `R/fig3_cea_and_supplementary.R`, `R/fig4_cumulative_incidence.R` | Figures |
 
 `R/her_core.R` holds the shared functions (episode merging, outcome derivation, cohort

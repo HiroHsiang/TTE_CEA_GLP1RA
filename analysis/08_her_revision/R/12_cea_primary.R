@@ -42,7 +42,51 @@ out(weight_diagnostics(p), "weight_diagnostics")
 out(state_days_qc(p), "qaly_state_days_qc")
 
 if (B > 0L) {
-  reps <- run_joint_bootstrap(pat, panel, B)
+  # Utility uncertainty (primary since 2026-12-08; env HER_UTIL_PSA = "decrement" | "fixed").
+  # Zhou et al. Front Neurol 2023;14:1219679 report random-effects pooled EQ-5D-3L values from different
+  # study sets per time point (no covariances): 6 months 0.65 (0.52-0.78) = stable; 3 months 0.55
+  # (0.43-0.68) = chronic post-recurrence; within 1 month 0.42 (0.13-0.71) = acute post-recurrence.
+  # Decrement model, so that acute <= chronic <= stable in every draw:
+  #   stable ~ Beta (method of moments, SE = (ucl - lcl) / 3.92)
+  #   chronic = stable - d1, d1 ~ Gamma(mean 0.10, SE = sqrt(SE_stable^2 + SE_chronic^2))
+  #   acute   = chronic - d2, d2 ~ Gamma(mean 0.13, SE = sqrt(SE_chronic^2 + SE_acute^2))
+  #   (decrement SEs assume independent time-point estimates: conservative); acute floored at -0.594 (EQ-5D-3L UK).
+  # Utilities are drawn up front from a separate seed, and the bootstrap then uses the same seed as before,
+  # so the resampled cohorts, weights and costs are identical to the fixed-utility bootstrap.
+  UTIL_PSA <- Sys.getenv("HER_UTIL_PSA", "decrement")
+  se_ci <- function(l, u) (u - l) / (2 * 1.96)
+  s_st <- se_ci(.52, .78); s_ch <- se_ci(.43, .68); s_ac <- se_ci(.13, .71)
+  k_st <- .65 * .35 / s_st^2 - 1
+  UP <- tibble::tibble(
+    parameter = c("stable", "decrement_stable_to_chronic", "decrement_chronic_to_acute"),
+    distribution = c("Beta", "Gamma", "Gamma"), mean = c(.65, .10, .13),
+    se = c(s_st, sqrt(s_st^2 + s_ch^2), sqrt(s_ch^2 + s_ac^2))) %>%
+    dplyr::mutate(par1 = c(.65 * k_st, (mean[2] / se[2])^2, (mean[3] / se[3])^2),   # Beta a / Gamma shape
+                  par2 = c(.35 * k_st, se[2]^2 / mean[2], se[3]^2 / mean[3]))      # Beta b / Gamma scale
+  set.seed(20261208)
+  u_st <- stats::rbeta(B, UP$par1[1], UP$par2[1])
+  u_ch <- u_st - stats::rgamma(B, shape = UP$par1[2], scale = UP$par2[2])
+  u_ac <- pmax(u_ch - stats::rgamma(B, shape = UP$par1[3], scale = UP$par2[3]), -0.594)
+  if (UTIL_PSA == "fixed") { u_st[] <- .65; u_ch[] <- .55; u_ac[] <- .42 }
+  out(UP, "utility_psa_parameters")
+  out(tibble::tibble(bootstrap_id = seq_len(B), u_stable = u_st, u_chronic = u_ch, u_acute = u_ac), "utility_draws")
+  message(sprintf("Utility PSA (%s): stable %.3f, chronic %.3f, acute %.3f (means); ordered in %.1f%% of draws",
+                  UTIL_PSA, mean(u_st), mean(u_ch), mean(u_ac), 100 * mean(u_ac <= u_ch & u_ch <= u_st)))
+
+  set.seed(JOINT_BOOTSTRAP_SEED)  # same resampling sequence as run_joint_bootstrap()
+  reps <- vector("list", B)
+  for (i in seq_len(B)) {
+    if (i == 1L || i %% 100L == 0L) message("Joint CEA bootstrap replicate ", i, " / ", B, " | ", format(Sys.time(), "%H:%M:%S"))
+    assign("UTILITY_STABLE", u_st[i], envir = globalenv())
+    assign("UTILITY_CHRONIC_RECURRENT", u_ch[i], envir = globalenv())
+    assign("UTILITY_ACUTE_RECURRENT", u_ac[i], envir = globalenv())
+    reps[[i]] <- fit_joint_bootstrap_once(pat, panel, i) %>%
+      dplyr::mutate(u_stable = u_st[i], u_chronic = u_ch[i], u_acute = u_ac[i])
+  }
+  reps <- dplyr::bind_rows(reps)
+  assign("UTILITY_STABLE", .65, envir = globalenv())
+  assign("UTILITY_CHRONIC_RECURRENT", .55, envir = globalenv())
+  assign("UTILITY_ACUTE_RECURRENT", .42, envir = globalenv())
   out(reps, "bootstrap_replicates")
   summ <- summarise_joint_bootstrap(reps, point)
   out(summ, "bootstrap_summary")

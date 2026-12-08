@@ -1,4 +1,6 @@
 #!/usr/bin/env Rscript
+# DEPRECATED 2026-12-08: superseded by the decrement-model utility draws in 12_cea_primary.R (primary analysis).
+# Independent beta draws reversed the clinical order of the utilities in ~25% of replicates; kept for the record only.
 # HER revision -- probabilistic analysis adding utility-parameter uncertainty to the
 # patient-level bootstrap (12-month horizon, primary disease-relevant cost).
 # In each replicate the cohort is resampled, all weighting models are re-estimated (as in
