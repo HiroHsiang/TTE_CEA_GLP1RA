@@ -1,9 +1,10 @@
 #!/usr/bin/env Rscript
-# HER revision -- Figure 4: IPTW-weighted cumulative incidence over 12 months from time zero
+# HER revision -- Figure 4: weighted cumulative incidence over 12 months from time zero
 # (first GLP-1RA or SGLT2i dispensing), recurrent ischaemic stroke (A) and MACE-H (B).
-# Curves: 1 - weighted Kaplan-Meier (stabilized IPTW; delayed entry at the end of the 7-day
+# Curves: 1 - weighted Kaplan-Meier (stabilized IPTW x time-varying interval IPCW, composite weight
+# truncated at the 1st/99th percentiles, as for the hazard ratios; delayed entry at the end of the 7-day
 # clean period; administrative censoring 31 Dec 2024; death not modelled). Bands: pointwise
-# percentile 95% CIs from 1,000 patient-level bootstrap replicates with the PS re-estimated.
+# percentile 95% CIs from 1,000 patient-level bootstrap replicates with the PS and IPCW re-estimated.
 # Numbers at risk: unweighted. Output: analysis/08_her_revision/outputs/figures/Figure4.{png,pdf}
 
 source("analysis/08_her_revision/R/her_core.R")
@@ -17,10 +18,7 @@ GRID <- 0:365
 COL <- c("GLP-1RA" = "#D55E00", "SGLT2i" = "#0072B2")
 
 curve_fun <- function(dat, w, day_var) {
-  d <- dat %>% dplyr::mutate(w = w,
-    ev = as.integer(!is.na(.data[[day_var]]) & .data[[day_var]] <= follow_end_day & .data[[day_var]] <= 365),
-    tt = pmin(dplyr::if_else(ev == 1L, .data[[day_var]], follow_end_day), 365)) %>% dplyr::filter(tt > entry_day)
-  fit <- survival::survfit(survival::Surv(entry_day, tt, ev) ~ exposure, data = d, weights = w)
+  fit <- cuminc_survfit(dat, w, day_var, 365, ipcw = TRUE)
   s <- summary(fit, times = GRID, extend = TRUE)
   tibble::tibble(day = s$time, arm = ifelse(grepl("=1", as.character(s$strata)), "GLP-1RA", "SGLT2i"), ci = 1 - s$surv)
 }

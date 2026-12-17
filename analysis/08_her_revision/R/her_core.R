@@ -300,16 +300,34 @@ fit_hr_delayed <- function(dat, outcome_name, day_var, hs, iptw) {
     fit_cox(panel))
 }
 
-# IPTW-weighted Kaplan-Meier cumulative incidence with delayed entry.
-weighted_cuminc <- function(dat, w, day_var, horizons = c(365, 730)) {
-  out <- list()
-  for (h in horizons) {
+# Weighted Kaplan-Meier fit for cumulative incidence with delayed entry (end of the clean period).
+# ipcw = TRUE (primary since 2026-12-17, so that risks, hazard ratios, costs and QALYs use the same weights):
+#   stabilized IPTW x time-varying interval IPCW in the 3-month counting-process panel used for the hazard
+#   ratios (build_interval_panel + fit_ipcw), composite weight truncated at TRIM_PROBS within the horizon.
+# ipcw = FALSE: person-level IPTW only (the estimator used before 2026-12-17; IPTW-only sensitivity analysis).
+cuminc_survfit <- function(dat, w, day_var, h, ipcw = TRUE) {
+  if (!ipcw) {
     d <- dat %>% dplyr::mutate(
       w = w,
       ev = as.integer(!is.na(.data[[day_var]]) & .data[[day_var]] <= follow_end_day & .data[[day_var]] <= h),
       tt = pmin(dplyr::if_else(ev == 1L, .data[[day_var]], follow_end_day), h)) %>%
       dplyr::filter(tt > entry_day)
-    fit <- survival::survfit(survival::Surv(entry_day, tt, ev) ~ exposure, data = d, weights = w)
+    return(survival::survfit(survival::Surv(entry_day, tt, ev) ~ exposure, data = d, weights = w))
+  }
+  hs <- HORIZON_SPECS[HORIZON_SPECS$horizon_days == h, ]
+  stopifnot(nrow(hs) == 1L)
+  panel <- build_interval_panel(dat, day_var, day_var, hs$horizon_days, hs$horizon_months, hs$horizon_quarters,
+                                list(raw = w))
+  panel <- fit_ipcw(panel) %>% dplyr::mutate(composite_raw = iptw_raw * ipcw_for_cox)
+  cw <- trim_weights(panel$composite_raw)
+  panel <- panel %>% dplyr::mutate(cw = cw$weights, tstart = pmax(tstart, entry_day)) %>% dplyr::filter(tstop > tstart)
+  survival::survfit(survival::Surv(tstart, tstop, event_interval) ~ exposure, data = panel, weights = cw)
+}
+
+weighted_cuminc <- function(dat, w, day_var, horizons = c(365, 730), ipcw = TRUE) {
+  out <- list()
+  for (h in horizons) {
+    fit <- cuminc_survfit(dat, w, day_var, h, ipcw)
     s <- summary(fit, times = h, extend = TRUE)
     ar <- ifelse(grepl("=1", as.character(s$strata)), "GLP1RA", "SGLT2I")
     out[[length(out) + 1L]] <- tibble::tibble(horizon_days = h, arm = ar, cuminc = 1 - s$surv)

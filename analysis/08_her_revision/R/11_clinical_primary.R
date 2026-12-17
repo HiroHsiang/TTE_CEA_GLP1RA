@@ -2,9 +2,10 @@
 # HER revision -- primary clinical analysis (revised design; see her_core.R).
 # Reports, for the first-class initiator cohort with time zero at first dispensing:
 #   cohort flow; baseline balance (unweighted / stabilized IPTW); weight diagnostics;
-#   12- and 24-month IPTW-weighted cumulative incidence and risk differences with
-#   percentile bootstrap CIs (PS re-estimated in every replicate; env HER_CLIN_B,
-#   default 1000); secondary IPTW x IPCW Cox hazard ratios with robust CIs.
+#   12- and 24-month cumulative incidence and risk differences (stabilized IPTW x
+#   interval IPCW, composite weight truncated at the 1st/99th percentiles) with
+#   percentile bootstrap CIs (PS and IPCW models re-estimated in every replicate;
+#   env HER_CLIN_B, default 1000); secondary IPTW x IPCW Cox hazard ratios.
 # Usage (worktree root): Rscript analysis/08_her_revision/R/11_clinical_primary.R
 # Env: HER_COHORT (first_class|single_class), HER_CLEAN (days), HER_DESIGN (A|D), HER_TAG.
 
